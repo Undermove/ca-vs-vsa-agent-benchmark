@@ -6,6 +6,56 @@ This repo has the same meeting-room booking API built twice, once with Clean Arc
 Vertical Slice Architecture (VSA). The harness gives the same ticket to a fresh Claude Code session in each app, then
 records the cost, tokens, time and files touched. Hidden tests decide whether the change is correct.
 
+**In my runs, the same work cost about 10% less in the VSA app.**
+
+## My thesis
+
+**Vertical slices are cheaper for AI agents to work in.**
+
+An agent pays for everything it reads and writes. In Clean Architecture, one feature is spread across several projects,
+so the agent has to read and edit more files. In a vertical slice, most of that code is in one file.
+The agent needs less context to make the same change, and that costs less.
+
+## What I found
+
+I ran all five tasks five times in each app with Claude Code and Opus 5.5 at high effort. All 50 runs were correct.
+
+| Average for all five tasks | CA | VSA | Difference |
+| --- | ---: | ---: | ---: |
+| **Cost** | **$3.70** | **$3.33** | **-10%** |
+| Source files changed | 52 | 28 | -47% |
+| Files read | 144 | 81 | -44% |
+| Output tokens | 68,461 | 63,450 | -7% |
+| Time | 10m 24s | 9m 47s | -6% |
+
+VSA had the lower average cost on every task:
+
+| Task | CA | VSA | Difference |
+| --- | ---: | ---: | ---: |
+| T01 Reschedule a booking | $0.67 | $0.60 | -11% |
+| T02 Premium discount | $0.91 | $0.85 | -7% |
+| T03 Back-to-back bug | $0.23 | $0.22 | -3% |
+| T04 Utilization report | $0.56 | $0.47 | -16% |
+| T05 Opening hours | $1.33 | $1.19 | -10% |
+
+- **The cost gap is unlikely to be luck.** I'd expect a gap this big by chance about once in 1,000 tries (permutation test).
+- **The time gap could be noise.** It points the same way, but 50 runs aren't enough to be sure.
+- **Small fixes cost about the same.** T03 is a one-file change in both apps, so there was almost nothing to save.
+- **VSA didn't win on everything.** The agent took about 20% more turns on T04, and made more separate calls to read files.
+- **Both architectures work.** The agent solved every task in both apps, so this is about cost and not about correctness.
+
+I see this as directional evidence for the thesis. The file counts fit my explanation, but I didn't test the cause separately.
+
+Keep in mind:
+
+- Both apps are small, about 2,000 lines each. A bigger codebase could give different results.
+- I only tested one agent with one model.
+- I didn't compare the quality of the code beyond the build, the analyzers and the tests.
+- I threw out an earlier batch, because the VSA app started with build warnings that the agent stopped to fix.
+- In these runs the instructions were in `CLAUDE.md`. I moved them to `AGENTS.md` when I published the repo.
+
+The raw results aren't in the repo, but you can [run the benchmark yourself](#try-it-out).
+
 ## What's inside
 
 | Path | What it is |
@@ -178,9 +228,3 @@ dotnet test acceptance/AcceptanceTests.csproj "-p:AppProject=$(pwd)/apps/vsa/src
 ```
 
 Leave the filter in. Without it you also run the hidden task tests, which fail until the tasks are done.
-
-## Before you draw conclusions
-
-- Agent runs vary a lot. Don't compare single runs.
-- Both apps are small, about 2,000 lines each. A bigger codebase could give different results.
-- I only tested one agent with one model.
