@@ -1,0 +1,27 @@
+# Benchmark output: every run recreates it
+results/
+archive/
+**/workspace/
+
+# Build output
+bin/
+obj/
+artifacts/
+TestResults/
+*.trx
+*.binlog
+
+# IDE, OS and per-user files
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+.DS_Store
+Thumbs.db
+
+# Local secrets and agent settings
+.env
+.env.*
+CLAUDE.local.md
+.claude/settings.local.json

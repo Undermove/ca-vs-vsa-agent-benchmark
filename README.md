@@ -1,0 +1,186 @@
+# Clean Architecture vs Vertical Slice Architecture for AI agents
+
+Which architecture is cheaper for an AI coding agent to work in?
+
+This repo has the same meeting-room booking API built twice, once with Clean Architecture (CA) and once with
+Vertical Slice Architecture (VSA). The harness gives the same ticket to a fresh Claude Code session in each app, then
+records the cost, tokens, time and files touched. Hidden tests decide whether the change is correct.
+
+## What's inside
+
+| Path | What it is |
+| --- | --- |
+| `apps/ca` | The Clean Architecture app: SharedKernel, Domain, Application, Infrastructure and Web.Api. |
+| `apps/vsa` | The Vertical Slice app: one project, with one file per use case in `Features/`. |
+| `spec/requirements.md` | The spec both apps implement. |
+| `spec/tasks/` | The five tickets the agent gets. |
+| `acceptance/` | HTTP tests that run against either app. `Baseline/` covers the spec and `Tasks/` holds the hidden tests. |
+| `reference/` | Example solutions, as patches. |
+| `harness/bench.cs` | The benchmark runner, a single-file .NET app. |
+
+Both apps share the same entities, libraries, analyzers and endpoints. The main difference is where the code lives.
+
+| | CA | VSA |
+| --- | ---: | ---: |
+| Projects | 5 | 1 |
+| C# files (without migrations) | 79 | 44 |
+| Folders with C# files | 35 | 11 |
+
+Each app has an `AGENTS.md` that explains its layout and conventions. `CLAUDE.md` only points to it.
+
+## Prerequisites
+
+- [.NET 11 SDK](https://dotnet.microsoft.com/download)
+- [Docker](https://www.docker.com/), running (the tests start Postgres with Testcontainers)
+- Git
+- [Claude Code](https://claude.com/claude-code), installed and logged in (only needed for real agent runs)
+
+I've only run the harness on Windows. Nothing in it should be Windows-specific.
+
+## Try it out
+
+Clone the repo, and run every command from its root:
+
+```bash
+git clone https://github.com/m-jovanovic/ca-vs-vsa-agent-benchmark.git
+cd ca-vs-vsa-agent-benchmark
+```
+
+### 1. Do a dry run (free)
+
+A dry run prepares the workspaces, runs the tests and writes a report, but it doesn't start an agent.
+
+```bash
+dotnet run harness/bench.cs -- run --task T03 --dry-run
+```
+
+Both apps should show `INCORRECT` with `baseline 77/77`. Nothing fixed the T03 bug, so its hidden tests still fail.
+
+### 2. Check what the agent can see
+
+This starts one short session that lists every instruction file, MCP server and skill in its context.
+Expect the app's own `CLAUDE.md` and `AGENTS.md`, and nothing from your personal setup.
+
+```bash
+dotnet run harness/bench.cs -- probe --model claude-opus-5-5
+```
+
+### 3. Run one task
+
+T03 is the cheapest task. With Opus 5.5 it cost me about $0.50 for one run in each app.
+
+```bash
+dotnet run harness/bench.cs -- run --task T03 --model claude-opus-5-5 --effort high
+```
+
+### 4. Run the whole benchmark
+
+This is 5 tasks x 2 apps x 5 runs, so 50 agent sessions. It cost me about $35 at API prices.
+
+```bash
+dotnet run harness/bench.cs -- run --task all --runs 5 --model claude-opus-5-5 --effort high --label full
+```
+
+Results go to `results/<run id>/`, which is ignored by git. Open `report.md` for the summary. Each run folder also has
+the transcript, the diff and the test output.
+
+To build one report from everything in `results/`:
+
+```bash
+dotnet run harness/bench.cs -- report
+```
+
+> [!WARNING]
+> The agent runs unattended in a copy of the app in your temp folder. By default it can edit files and run `dotnet`,
+> `git`, `docker` and common shell commands without asking. `--yolo` removes the permission checks completely, so only
+> use it in a sandbox.
+
+## The tasks
+
+| Task | What the agent has to do |
+| --- | --- |
+| T01 | Let members reschedule a booking. |
+| T02 | Give premium members a 20% discount. |
+| T03 | Fix a bug that blocks back-to-back bookings. Both apps ship with it on purpose. |
+| T04 | Add a room utilization report. |
+| T05 | Give each room its own opening hours. |
+
+## How a run works
+
+1. The harness copies one app to a fresh temp folder with its own git repo, adds the baseline tests and builds it.
+2. It starts Claude Code there with the ticket. Your own settings, plugins, MCP servers and memory are turned off.
+3. When the agent stops, the harness saves the diff and does a clean build.
+4. It runs the baseline tests and that task's hidden tests. A run is correct only if everything passes.
+
+The order alternates between runs, so neither app always goes first. After each session the harness also removes anything
+Claude Code saved under `~/.claude/projects` for that workspace, so runs can't learn from each other.
+
+## Options for `run`
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--task` | required | `T01`, `T01,T05` or `all`. |
+| `--arch` | `ca,vsa` | Run only one app. |
+| `--runs` | `1` | Runs per task and app. Results vary a lot, so use 3 or more. |
+| `--model` | `sonnet` | Any model Claude Code accepts. Use a full model ID for comparable results. |
+| `--effort` | Claude Code's default | Reasoning effort. |
+| `--no-agents-md` | off | Remove `AGENTS.md` and `CLAUDE.md`, so the agent has to work out the layout itself. |
+| `--parallel` | off | Run both apps at the same time. Faster, but the timings get noisier. |
+| `--yolo` | off | Skip all permission checks. |
+| `--timeout-min` | `30` | Stop an agent that takes longer than this. |
+| `--label` | none | Suffix for the run ID. |
+| `--keep-workspaces` | off | Keep the temp workspaces. |
+| `--work-dir` | `<temp>/ca-vsa-bench` | Where the workspaces go. Keep it outside this repo. |
+| `--dry-run` | off | Do everything except start the agent. |
+
+## Use a different agent
+
+The harness only drives Claude Code, but you can run any agent by hand and grade it with the same tests:
+
+```bash
+dotnet run harness/bench.cs -- prepare --arch vsa --task T01 --out ../bench-vsa-t01/workspace
+```
+
+Give the agent the prompt in `../bench-vsa-t01/PROMPT-T01.md`, and have it work in the `workspace` folder. Then grade it:
+
+```bash
+dotnet run harness/bench.cs -- grade --workspace ../bench-vsa-t01/workspace --task T01
+```
+
+To see a grade pass without an agent, prepare a workspace and apply the matching patch from `reference/` in it with `git apply`.
+
+## Run the apps
+
+Start Postgres, then one of the apps. Migrations run on startup.
+
+```bash
+docker run --rm -d --name room-bookings -p 5432:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=room-bookings postgres:17
+dotnet run --project apps/vsa/src/Web.Api
+```
+
+The API listens on `http://localhost:5000`. Try `GET /rooms`.
+
+Each app has its own migrations, so they can't share a database. Before you switch to `apps/ca/src/Web.Api`, stop the app,
+run `docker stop room-bookings`, and start Postgres again.
+
+## Run the tests
+
+From the repo root, for the VSA app (swap `vsa` for `ca` to test the other one):
+
+```powershell
+# PowerShell
+dotnet test acceptance/AcceptanceTests.csproj "-p:AppProject=$PWD/apps/vsa/src/Web.Api/Web.Api.csproj" --filter Category=Baseline
+```
+
+```bash
+# bash or zsh
+dotnet test acceptance/AcceptanceTests.csproj "-p:AppProject=$(pwd)/apps/vsa/src/Web.Api/Web.Api.csproj" --filter Category=Baseline
+```
+
+Leave the filter in. Without it you also run the hidden task tests, which fail until the tasks are done.
+
+## Before you draw conclusions
+
+- Agent runs vary a lot. Don't compare single runs.
+- Both apps are small, about 2,000 lines each. A bigger codebase could give different results.
+- I only tested one agent with one model.

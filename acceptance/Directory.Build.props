@@ -1,0 +1,11 @@
+<Project>
+  <!-- Shields the test project from the app's analyzer-strict Directory.Build.props
+       when the harness copies it into a workspace. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);NU1608;xUnit1004</NoWarn>
+  </PropertyGroup>
+</Project>

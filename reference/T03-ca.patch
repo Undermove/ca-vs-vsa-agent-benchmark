@@ -1,0 +1,15 @@
+diff --git a/src/Application/Bookings/Create/CreateBookingCommandHandler.cs b/src/Application/Bookings/Create/CreateBookingCommandHandler.cs
+index 1c5eb4a..5355ed4 100644
+--- a/src/Application/Bookings/Create/CreateBookingCommandHandler.cs
++++ b/src/Application/Bookings/Create/CreateBookingCommandHandler.cs
+@@ -46,8 +46,8 @@ internal sealed class CreateBookingCommandHandler(
+             .AnyAsync(
+                 b => b.RoomId == command.RoomId &&
+                      b.Status == BookingStatus.Confirmed &&
+-                     b.Start <= command.End &&
+-                     b.End >= command.Start,
++                     b.Start < command.End &&
++                     b.End > command.Start,
+                 cancellationToken);
+ 
+         if (overlaps)

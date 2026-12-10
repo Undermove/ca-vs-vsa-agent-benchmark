@@ -1,0 +1,15 @@
+diff --git a/src/Web.Api/Features/Bookings/CreateBooking.cs b/src/Web.Api/Features/Bookings/CreateBooking.cs
+index d9a8f86..743273e 100644
+--- a/src/Web.Api/Features/Bookings/CreateBooking.cs
++++ b/src/Web.Api/Features/Bookings/CreateBooking.cs
+@@ -85,8 +85,8 @@ public static class CreateBooking
+                 .AnyAsync(
+                     b => b.RoomId == command.RoomId &&
+                          b.Status == BookingStatus.Confirmed &&
+-                         b.Start <= command.End &&
+-                         b.End >= command.Start,
++                         b.Start < command.End &&
++                         b.End > command.Start,
+                     cancellationToken);
+ 
+             if (overlaps)

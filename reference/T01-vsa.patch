@@ -1,0 +1,141 @@
+diff --git a/src/Web.Api/Features/Bookings/Booking.cs b/src/Web.Api/Features/Bookings/Booking.cs
+index 02c0ff2..4e59b2a 100644
+--- a/src/Web.Api/Features/Bookings/Booking.cs
++++ b/src/Web.Api/Features/Bookings/Booking.cs
+@@ -66,6 +66,30 @@ public sealed class Booking
+         };
+     }
+ 
++    public Result Reschedule(Room room, DateTime start, DateTime end, DateTime utcNow)
++    {
++        if (Status == BookingStatus.Cancelled)
++        {
++            return Result.Failure(BookingErrors.AlreadyCancelled(Id));
++        }
++
++        if (Start <= utcNow)
++        {
++            return Result.Failure(BookingErrors.AlreadyStarted(Id));
++        }
++
++        if (start <= utcNow)
++        {
++            return Result.Failure(BookingErrors.StartInPast);
++        }
++
++        Start = start;
++        End = end;
++        TotalPrice = BookingPolicy.CalculatePrice(room.HourlyRate, start, end);
++
++        return Result.Success();
++    }
++
+     public Result Cancel(DateTime utcNow)
+     {
+         if (Status == BookingStatus.Cancelled)
+diff --git a/src/Web.Api/Features/Bookings/RescheduleBooking.cs b/src/Web.Api/Features/Bookings/RescheduleBooking.cs
+new file mode 100644
+index 0000000..f938481
+--- /dev/null
++++ b/src/Web.Api/Features/Bookings/RescheduleBooking.cs
+@@ -0,0 +1,100 @@
++using FluentValidation;
++using Microsoft.EntityFrameworkCore;
++using Web.Api.Common;
++using Web.Api.Common.Endpoints;
++using Web.Api.Common.Extensions;
++using Web.Api.Common.Messaging;
++using Web.Api.Database;
++using Web.Api.Features.Rooms;
++
++namespace Web.Api.Features.Bookings;
++
++public static class RescheduleBooking
++{
++    public sealed record Command(Guid BookingId, DateTime Start, DateTime End) : ICommand;
++
++    public sealed class Validator : AbstractValidator<Command>
++    {
++        public Validator()
++        {
++            RuleFor(c => c.BookingId).NotEmpty();
++
++            RuleFor(c => c.Start)
++                .LessThan(c => c.End)
++                .Must(BookingPolicy.IsAlignedToSlot);
++
++            RuleFor(c => c.End).Must(BookingPolicy.IsAlignedToSlot);
++
++            RuleFor(c => c.End - c.Start)
++                .InclusiveBetween(BookingPolicy.MinDuration, BookingPolicy.MaxDuration)
++                .WithName("Duration")
++                .When(c => c.Start < c.End);
++
++            RuleFor(c => c)
++                .Must(c => BookingPolicy.IsWithinOpeningHours(c.Start, c.End))
++                .WithName("OpeningHours")
++                .When(c => c.Start < c.End);
++        }
++    }
++
++    internal sealed class Handler(ApplicationDbContext context, TimeProvider timeProvider) : ICommandHandler<Command>
++    {
++        public async Task<Result> Handle(Command command, CancellationToken cancellationToken)
++        {
++            Booking? booking = await context.Bookings
++                .SingleOrDefaultAsync(b => b.Id == command.BookingId, cancellationToken);
++
++            if (booking is null)
++            {
++                return Result.Failure(BookingErrors.NotFound(command.BookingId));
++            }
++
++            Room room = await context.Rooms.AsNoTracking().SingleAsync(r => r.Id == booking.RoomId, cancellationToken);
++
++            Result result = booking.Reschedule(room, command.Start, command.End, timeProvider.GetUtcNow().UtcDateTime);
++
++            if (result.IsFailure)
++            {
++                return result;
++            }
++
++            bool overlaps = await context.Bookings
++                .AnyAsync(
++                    b => b.Id != booking.Id &&
++                         b.RoomId == booking.RoomId &&
++                         b.Status == BookingStatus.Confirmed &&
++                         b.Start < command.End &&
++                         b.End > command.Start,
++                    cancellationToken);
++
++            if (overlaps)
++            {
++                return Result.Failure(BookingErrors.Overlap);
++            }
++
++            await context.SaveChangesAsync(cancellationToken);
++
++            return Result.Success();
++        }
++    }
++
++    public sealed class Endpoint : IEndpoint
++    {
++        public sealed record Request(DateTime Start, DateTime End);
++
++        public void MapEndpoint(IEndpointRouteBuilder app)
++        {
++            app.MapPost("bookings/{bookingId:guid}/reschedule", async (
++                Guid bookingId,
++                Request request,
++                ICommandHandler<Command> handler,
++                CancellationToken cancellationToken) =>
++            {
++                Result result = await handler.Handle(new Command(bookingId, request.Start, request.End), cancellationToken);
++
++                return result.Match(Results.NoContent, CustomResults.Problem);
++            })
++            .WithTags(Tags.Bookings);
++        }
++    }
++}

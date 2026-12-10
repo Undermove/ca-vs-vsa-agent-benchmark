@@ -1,0 +1,98 @@
+diff --git a/src/Web.Api/Features/Rooms/GetRoomUtilization.cs b/src/Web.Api/Features/Rooms/GetRoomUtilization.cs
+new file mode 100644
+index 0000000..a173633
+--- /dev/null
++++ b/src/Web.Api/Features/Rooms/GetRoomUtilization.cs
+@@ -0,0 +1,92 @@
++using Microsoft.EntityFrameworkCore;
++using Web.Api.Common;
++using Web.Api.Common.Endpoints;
++using Web.Api.Common.Extensions;
++using Web.Api.Common.Messaging;
++using Web.Api.Database;
++using Web.Api.Features.Bookings;
++
++namespace Web.Api.Features.Rooms;
++
++public static class GetRoomUtilization
++{
++    private const int MaxDays = 92;
++
++    public sealed record Query(Guid RoomId, DateOnly From, DateOnly To) : IQuery<Response>;
++
++    public sealed record Response(
++        Guid RoomId,
++        DateOnly From,
++        DateOnly To,
++        decimal BookedHours,
++        decimal OpenHours,
++        decimal UtilizationPercent,
++        decimal Revenue,
++        int BookingCount);
++
++    internal sealed class Handler(ApplicationDbContext context) : IQueryHandler<Query, Response>
++    {
++        public async Task<Result<Response>> Handle(Query query, CancellationToken cancellationToken)
++        {
++            int days = query.To.DayNumber - query.From.DayNumber + 1;
++
++            if (days < 1 || days > MaxDays)
++            {
++                return Result.Failure<Response>(new ValidationError(
++                [
++                    Error.Problem("Rooms.InvalidRange", $"'from' must not be after 'to' and the range must be at most {MaxDays} days.")
++                ]));
++            }
++
++            if (!await context.Rooms.AnyAsync(r => r.Id == query.RoomId, cancellationToken))
++            {
++                return Result.Failure<Response>(RoomErrors.NotFound(query.RoomId));
++            }
++
++            var from = query.From.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
++            var toExclusive = query.To.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
++
++            var bookings = await context.Bookings
++                .AsNoTracking()
++                .Where(b => b.RoomId == query.RoomId &&
++                            b.Status == BookingStatus.Confirmed &&
++                            b.Start >= from &&
++                            b.Start < toExclusive)
++                .Select(b => new { b.Start, b.End, b.TotalPrice })
++                .ToListAsync(cancellationToken);
++
++            decimal bookedHours = bookings.Sum(b => (decimal)(b.End - b.Start).TotalHours);
++            decimal openHours = (decimal)(BookingPolicy.ClosesAt - BookingPolicy.OpensAt).TotalHours * days;
++            decimal utilization = decimal.Round(bookedHours / openHours * 100, 2, MidpointRounding.AwayFromZero);
++
++            return new Response(
++                query.RoomId,
++                query.From,
++                query.To,
++                bookedHours,
++                openHours,
++                utilization,
++                bookings.Sum(b => b.TotalPrice),
++                bookings.Count);
++        }
++    }
++
++    public sealed class Endpoint : IEndpoint
++    {
++        public void MapEndpoint(IEndpointRouteBuilder app)
++        {
++            app.MapGet("rooms/{roomId:guid}/utilization", async (
++                Guid roomId,
++                DateOnly from,
++                DateOnly to,
++                IQueryHandler<Query, Response> handler,
++                CancellationToken cancellationToken) =>
++            {
++                Result<Response> result = await handler.Handle(new Query(roomId, from, to), cancellationToken);
++
++                return result.Match(Results.Ok, CustomResults.Problem);
++            })
++            .WithTags(Tags.Rooms);
++        }
++    }
++}

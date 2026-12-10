@@ -1,0 +1,2 @@
+# LF everywhere, so reference/*.patch applies cleanly on every OS.
+* text=auto eol=lf
